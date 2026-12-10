@@ -1,3 +1,5 @@
+import * as chrono from 'chrono-node';
+
 export type ParsedInput = {
   title: string;
   priority: 'low' | 'med' | 'high';
@@ -44,4 +46,32 @@ export function parseDuration(raw: string): number | null {
   if (unit.startsWith('d')) return n * 24 * 60 * 60 * 1000;
   if (unit.startsWith('w')) return n * 7 * 24 * 60 * 60 * 1000;
   return null;
+}
+export type QuickAdd = ParsedInput & {
+  /** ISO deadline, or '' when no date was found */
+  deadline: string;
+  /** The words that were read as the date, e.g. "fri 4pm" */
+  dateText: string;
+};
+
+/**
+ * Parse a one-line task the way you'd type it: "call bank fri 4pm !high #finance".
+ * Dates are read in IST. Works in the browser (live preview) and on the server.
+ */
+export function parseQuickAdd(raw: string, now: Date = new Date()): QuickAdd {
+  const mods = extractModifiers(raw);
+  let title = mods.title;
+  let deadline = '';
+  let dateText = '';
+  const results = chrono.parse(title, { instant: now, timezone: 330 }, { forwardDate: true });
+  if (results.length) {
+    const r = results[0];
+    deadline = r.date().toISOString();
+    dateText = r.text;
+    title = (title.slice(0, r.index) + ' ' + title.slice(r.index + r.text.length))
+      .replace(/\s+(on|at|by|due)\s*$/i, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  return { ...mods, title: title || mods.title, deadline, dateText };
 }

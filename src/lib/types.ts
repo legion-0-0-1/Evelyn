@@ -15,6 +15,9 @@ export type Task = {
   tags: string;
 };
 
+/** A task as the dashboard receives it, with its subtask summary. */
+export type TaskRow = Task & { subtaskTotal: number; subtaskDone: number };
+
 export type Subtask = {
   task_id: string;
   order: number;
@@ -33,4 +36,10 @@ export type Stats = {
   completedThisMonth: number;
   completionRate: number;
   streak: number;
+};
+
+export type CalendarData = {
+  days: Record<string, { completed: number; tasks: (Task & { _kind: 'completed' | 'created' })[] }>;
+  trend: { date: string; count: number }[];
+  priorityCounts: Record<string, number>;
 };

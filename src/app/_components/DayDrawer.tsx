@@ -1,80 +1,63 @@
 'use client';
 
+import { useEffect } from 'react';
 import { X } from 'lucide-react';
-import { fmtIST } from '@/lib/fmt';
+import type { CalendarData, TaskRow } from '@/lib/types';
+import { fmtTime } from '@/lib/time';
 
-export default function DayDrawer({ date, tasks, onClose }: { date: string; tasks: any[]; onClose: () => void }) {
-  const pretty = new Date(date + 'T12:00:00Z').toLocaleDateString('en-IN', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'Asia/Kolkata',
-  });
+type Props = {
+  date: string;
+  done: CalendarData['days'][string]['tasks'];
+  due: TaskRow[];
+  onClose: () => void;
+  onOpen: (id: string) => void;
+};
+
+export default function DayDrawer({ date, done, due, onClose, onOpen }: Props) {
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', esc);
+    return () => document.removeEventListener('keydown', esc);
+  }, [onClose]);
+
+  const pretty = new Date(date + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const completed = done.filter((t) => t._kind === 'completed');
+  const created = done.filter((t) => t._kind === 'created');
+
+  const Item = ({ id, title, meta }: { id: string; title: string; meta: string }) => (
+    <button className="task" style={{ width: '100%', border: 'none', background: 'none', color: 'inherit', textAlign: 'left' }} onClick={() => onOpen(id)}>
+      <span className="task-main"><span className="task-title">{title}</span></span>
+      <span className="task-when">{meta}</span>
+    </button>
+  );
 
   return (
-    <div
-      onClick={onClose}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgba(0,0,0,0.7)',
-        backdropFilter: 'blur(4px)',
-        zIndex: 50,
-        display: 'flex',
-        justifyContent: 'flex-end',
-        animation: 'fadeIn 0.18s ease-out',
-      }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="drawer-in"
-        style={{
-          width: '100%',
-          maxWidth: 480,
-          background: '#0a0a0c',
-          borderLeft: '1px solid #1c1c21',
-          height: '100vh',
-          overflowY: 'auto',
-          padding: 28,
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
-          <div style={{ fontSize: 14, color: '#9a9aa3', fontWeight: 500 }}>{pretty}</div>
-          <button
-            onClick={onClose}
-            style={{ background: 'transparent', border: 'none', color: '#5a5a63', cursor: 'pointer', display: 'flex', padding: 4 }}
-          >
-            <X size={18} />
-          </button>
+    <div className="overlay" onClick={onClose}>
+      <aside className="drawer" role="dialog" aria-modal="true" aria-label={pretty} onClick={(e) => e.stopPropagation()}>
+        <div className="drawer-head">
+          <h2 className="drawer-title" style={{ cursor: 'default' }}>{pretty}</h2>
+          <button className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>
         </div>
-
-        {tasks.length === 0 ? (
-          <div style={{ color: '#3e3e45', fontSize: 13, textAlign: 'center', padding: 40 }}>Nothing on this day.</div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {tasks.map((t) => (
-              <div
-                key={`${t.id}-${t._kind}`}
-                style={{
-                  background: '#0f0f12',
-                  border: '1px solid #1c1c21',
-                  borderRadius: 10,
-                  padding: '12px 14px',
-                }}
-              >
-                <div style={{ fontSize: 14, color: '#f0f0f2', fontWeight: 500 }}>
-                  <code style={{ color: '#5a5a63', marginRight: 6, fontFamily: 'ui-monospace, monospace' }}>#{t.id}</code>
-                  {t.title}
-                </div>
-                <div style={{ fontSize: 11, color: '#5a5a63', marginTop: 6 }}>
-                  {t._kind === 'completed' ? `✅ completed ${fmtIST(t.completed_at)}` : `✏️ created ${fmtIST(t.created_at)}`}
-                </div>
-              </div>
-            ))}
+        {due.length > 0 && (
+          <div className="field">
+            <span className="field-label">Due · {due.length}</span>
+            {due.map((t) => <Item key={t.id} id={t.id} title={t.title} meta={fmtTime(t.deadline)} />)}
           </div>
         )}
-      </div>
+        {completed.length > 0 && (
+          <div className="field">
+            <span className="field-label">Completed · {completed.length}</span>
+            {completed.map((t) => <Item key={`c${t.id}`} id={t.id} title={t.title} meta={t.completed_at ? fmtTime(t.completed_at) : ''} />)}
+          </div>
+        )}
+        {created.length > 0 && (
+          <div className="field">
+            <span className="field-label">Added · {created.length}</span>
+            {created.map((t) => <Item key={`n${t.id}`} id={t.id} title={t.title} meta={fmtTime(t.created_at)} />)}
+          </div>
+        )}
+        {!due.length && !done.length && <div className="empty"><b>Nothing on this day.</b></div>}
+      </aside>
     </div>
   );
 }

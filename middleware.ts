@@ -12,7 +12,8 @@ export function middleware(req: NextRequest) {
     pathname.startsWith('/api/telegram') ||
     pathname.startsWith('/api/cron') ||
     pathname.startsWith('/_next') ||
-    pathname === '/favicon.ico'
+    pathname === '/favicon.ico' ||
+    pathname === '/evelyn.jpg' // the login screen shows her before you're signed in
   ) {
     return NextResponse.next();
   }

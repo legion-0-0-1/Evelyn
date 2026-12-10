@@ -237,6 +237,13 @@ function rowToSubtask(row: GoogleSpreadsheetRow): Subtask {
   };
 }
 
+/** All subtasks in one read — avoids one Sheets call per task. */
+export async function getAllSubtasks(): Promise<Subtask[]> {
+  const sheet = await getSheet('Subtasks');
+  const rows = await sheet.getRows();
+  return rows.map(rowToSubtask).sort((a, b) => a.order - b.order);
+}
+
 export async function getSubtasks(task_id: string): Promise<Subtask[]> {
   const sheet = await getSheet('Subtasks');
   const rows = await sheet.getRows();

@@ -1,35 +1,49 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { X, Check, Trash2, Plus } from 'lucide-react';
-import { fmtIST, priorityColor, parseTags } from '@/lib/fmt';
-import type { Subtask } from '@/lib/types';
+import { useEffect, useRef, useState } from 'react';
+import { X, Check, Trash2, Plus, Repeat2 } from 'lucide-react';
+import type { Subtask, Task } from '@/lib/types';
+import { parseTags } from '@/lib/fmt';
+import { parseQuickAdd } from '@/lib/parse';
+import { fmtWhen } from '@/lib/time';
 
-const inputStyle: React.CSSProperties = {
-  background: '#0a0a0c',
-  border: '1px solid #25252b',
-  borderRadius: 8,
-  padding: '9px 12px',
-  color: '#f0f0f2',
-  fontSize: 14,
-  outline: 'none',
-  width: '100%',
-  boxSizing: 'border-box',
-  fontFamily: 'inherit',
-};
+type Props = { taskId: string; onClose: () => void; onChanged: () => void };
 
-export default function TaskDrawer({ taskId, onClose, onChanged }: { taskId: string; onClose: () => void; onChanged: () => void }) {
-  const [task, setTask] = useState<any>(null);
+type Field = 'title' | 'description' | 'deadline' | 'progress' | 'tags';
+
+const PRIOS: { key: Task['priority']; label: string }[] = [
+  { key: 'high', label: 'High' },
+  { key: 'med', label: 'Medium' },
+  { key: 'low', label: 'Low' },
+];
+const STATUSES: { key: Task['status']; label: string }[] = [
+  { key: 'todo', label: 'To do' },
+  { key: 'in-progress', label: 'In progress' },
+  { key: 'done', label: 'Done' },
+];
+
+function fmtFull(iso: string) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+}
+
+export default function TaskDrawer({ taskId, onClose, onChanged }: Props) {
+  const [task, setTask] = useState<Task | null>(null);
   const [subs, setSubs] = useState<Subtask[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [draft, setDraft] = useState<string>('');
+  const [editing, setEditing] = useState<Field | null>(null);
+  const [draft, setDraft] = useState('');
   const [newSub, setNewSub] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const panel = useRef<HTMLElement>(null);
 
   async function refresh() {
-    const t = await fetch(`/api/tasks/${taskId}`).then((r) => r.json());
+    const [t, s] = await Promise.all([
+      fetch(`/api/tasks/${taskId}`).then((r) => r.json()),
+      fetch(`/api/subtasks?task_id=${taskId}`).then((r) => r.json()),
+    ]);
     setTask(t.task ?? null);
-    const s = await fetch(`/api/subtasks?task_id=${taskId}`).then((r) => r.json());
     setSubs(s.subtasks ?? []);
   }
 
@@ -38,468 +52,247 @@ export default function TaskDrawer({ taskId, onClose, onChanged }: { taskId: str
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskId]);
 
-  function startEdit(field: string, current: string) {
-    setEditing(field);
-    setDraft(current ?? '');
-  }
+  useEffect(() => {
+    panel.current?.focus();
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (editing) setEditing(null);
+      else onClose();
+    };
+    document.addEventListener('keydown', esc);
+    return () => document.removeEventListener('keydown', esc);
+  }, [editing, onClose]);
 
-  async function saveEdit(field: string) {
+  async function run(fn: () => Promise<unknown>) {
     setBusy(true);
-    let value: any = draft;
-    if (field === 'deadline') {
-      const d = new Date(draft);
-      if (!isNaN(d.getTime())) value = d.toISOString();
+    setError('');
+    try {
+      await fn();
+      await refresh();
+      onChanged();
+    } catch {
+      setError('That didn’t save. Check your connection and try again.');
+    } finally {
+      setBusy(false);
     }
-    await fetch(`/api/tasks/${taskId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ [field]: value }),
-    });
-    setBusy(false);
+  }
+
+  const patch = (body: Partial<Task>) =>
+    run(() => fetch(`/api/tasks/${taskId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => { if (!r.ok) throw new Error(); }));
+
+  function start(field: Field) {
+    if (!task) return;
+    setEditing(field);
+    setDraft(field === 'deadline' ? '' : String(task[field] ?? ''));
+  }
+
+  async function save() {
+    if (!editing || !task) return;
+    let value = draft.trim();
+    if (editing === 'deadline') {
+      if (!value) { setEditing(null); return; }
+      const parsed = parseQuickAdd(value).deadline || (isNaN(Date.parse(value)) ? '' : new Date(value).toISOString());
+      if (!parsed) { setError('I couldn’t read that date. Try “fri 4pm” or “12 dec 9am”.'); return; }
+      value = parsed;
+    }
+    if (editing === 'title' && !value) { setEditing(null); return; }
+    const field = editing;
     setEditing(null);
-    await refresh();
-    onChanged();
+    if (value !== String(task[field] ?? '')) await patch({ [field]: value });
   }
 
-  async function complete() {
-    setBusy(true);
-    await fetch(`/api/tasks/${taskId}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'complete' }),
-    });
-    setBusy(false);
-    onChanged();
-    onClose();
-  }
+  const deadlinePreview = editing === 'deadline' && draft.trim() ? parseQuickAdd(draft).deadline : '';
 
-  async function del() {
-    if (!confirm('Delete this task permanently?')) return;
-    setBusy(true);
-    await fetch(`/api/tasks/${taskId}`, { method: 'DELETE' });
-    setBusy(false);
-    onChanged();
-    onClose();
-  }
-
-  async function toggleSub(order: number, done: boolean) {
-    setBusy(true);
-    await fetch('/api/subtasks', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ task_id: taskId, order, done }),
-    });
-    setBusy(false);
-    await refresh();
-    onChanged();
-  }
-
-  async function delSub(order: number) {
-    setBusy(true);
-    await fetch('/api/subtasks', {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ task_id: taskId, order }),
-    });
-    setBusy(false);
-    await refresh();
-    onChanged();
-  }
-
-  async function addSub() {
-    if (!newSub.trim()) return;
-    setBusy(true);
-    await fetch('/api/subtasks', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ task_id: taskId, text: newSub.trim() }),
-    });
-    setNewSub('');
-    setBusy(false);
-    await refresh();
-    onChanged();
+  function Editor({ multiline, placeholder }: { multiline?: boolean; placeholder?: string }) {
+    const common = {
+      className: 'input',
+      autoFocus: true,
+      value: draft,
+      placeholder,
+      onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft(e.target.value),
+      onBlur: save,
+      onKeyDown: (e: React.KeyboardEvent) => {
+        if (e.key === 'Enter' && (!multiline || e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
+      },
+    };
+    return multiline ? <textarea {...common} /> : <input {...common} />;
   }
 
   return (
-    <div
-      onClick={onClose}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgba(0,0,0,0.7)',
-        backdropFilter: 'blur(4px)',
-        zIndex: 50,
-        display: 'flex',
-        justifyContent: 'flex-end',
-        animation: 'fadeIn 0.18s ease-out',
-      }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="drawer-in"
-        style={{
-          width: '100%',
-          maxWidth: 500,
-          background: '#0a0a0c',
-          borderLeft: '1px solid #1c1c21',
-          height: '100vh',
-          overflowY: 'auto',
-          padding: 28,
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
-          <code style={{ color: '#5a5a63', fontSize: 12, fontFamily: 'ui-monospace, monospace' }}>#{taskId}</code>
-          <button
-            onClick={onClose}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: '#5a5a63',
-              cursor: 'pointer',
-              padding: 4,
-              display: 'flex',
-            }}
-          >
-            <X size={18} />
-          </button>
-        </div>
-
+    <div className="overlay" onClick={onClose}>
+      <aside ref={panel} tabIndex={-1} className="drawer" role="dialog" aria-modal="true" aria-label="Task" onClick={(e) => e.stopPropagation()} style={{ outline: 'none' }}>
         {!task ? (
-          <div>
-            <div className="skeleton" style={{ width: '70%', height: 26, marginBottom: 16 }} />
-            <div className="skeleton" style={{ width: '40%', height: 14, marginBottom: 24 }} />
-            <div className="skeleton" style={{ width: '100%', height: 60 }} />
-          </div>
+          <>
+            <div className="skeleton" style={{ height: 32, width: '70%' }} />
+            <div className="skeleton" style={{ height: 120 }} />
+          </>
         ) : (
           <>
-            <EditableField
-              value={task.title}
-              editing={editing === 'title'}
-              draft={draft}
-              onChange={setDraft}
-              onSave={() => saveEdit('title')}
-              onCancel={() => setEditing(null)}
-              onStart={() => startEdit('title', task.title)}
-              big
-            />
-
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 24 }}>
-              <Badge text={task.status} />
-              <Badge text={task.priority} color={priorityColor(task.priority)} />
-              {task.recurrence && <Badge text={`🔁 ${task.recurrence}`} color="#22c55e" />}
-              {parseTags(task.tags).map((t) => (
-                <Badge key={t} text={`#${t}`} color="#60a5fa" />
-              ))}
+            <div className="drawer-head">
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="drawer-id">
+                  #{task.id}
+                  {task.recurrence && <span style={{ marginLeft: 10, display: 'inline-flex', gap: 4, alignItems: 'center' }}><Repeat2 size={12} />{task.recurrence}</span>}
+                </div>
+                {editing === 'title' ? (
+                  <div style={{ marginTop: 6 }}>{Editor({})}</div>
+                ) : (
+                  <button className="drawer-title" onClick={() => start('title')} style={task.status === 'done' ? { textDecoration: 'line-through', color: 'var(--text-2)' } : undefined}>
+                    {task.title}
+                  </button>
+                )}
+              </div>
+              <button className="icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>
             </div>
 
-            <Field label="Description" onEdit={() => startEdit('description', task.description)}>
-              {editing === 'description' ? (
-                <InlineEditor value={draft} onChange={setDraft} onSave={() => saveEdit('description')} onCancel={() => setEditing(null)} multiline busy={busy} />
-              ) : (
-                <span style={{ color: task.description ? '#c8c8cf' : '#3e3e45', fontSize: 14, whiteSpace: 'pre-wrap' }}>
-                  {task.description || 'Add a description…'}
-                </span>
-              )}
-            </Field>
+            {error && <div className="chip chip-late" style={{ padding: '8px 12px', borderRadius: 12, whiteSpace: 'normal' }}>{error}</div>}
 
-            <Field label="Priority">
-              {editing === 'priority' ? (
-                <select value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => saveEdit('priority')} autoFocus style={inputStyle}>
-                  <option value="high">high</option>
-                  <option value="med">med</option>
-                  <option value="low">low</option>
-                </select>
-              ) : (
-                <span
-                  onClick={() => startEdit('priority', task.priority)}
-                  style={{
-                    color: priorityColor(task.priority),
-                    fontSize: 13,
-                    cursor: 'pointer',
-                    textTransform: 'uppercase',
-                    fontWeight: 600,
-                    letterSpacing: 0.3,
-                  }}
-                >
-                  {task.priority}
-                </span>
-              )}
-            </Field>
-
-            <Field label="Deadline" onEdit={() => startEdit('deadline', task.deadline)}>
-              {editing === 'deadline' ? (
-                <InlineEditor value={draft} onChange={setDraft} onSave={() => saveEdit('deadline')} onCancel={() => setEditing(null)} placeholder="2026-10-01 08:00" busy={busy} />
-              ) : (
-                <span style={{ color: task.deadline ? '#c8c8cf' : '#3e3e45', fontSize: 14 }}>
-                  {task.deadline ? fmtIST(task.deadline) : 'Set a deadline…'}
-                </span>
-              )}
-            </Field>
-
-            <Field label="Progress" onEdit={() => startEdit('progress', task.progress)}>
-              {editing === 'progress' ? (
-                <InlineEditor value={draft} onChange={setDraft} onSave={() => saveEdit('progress')} onCancel={() => setEditing(null)} busy={busy} />
-              ) : (
-                <span style={{ color: task.progress ? '#c8c8cf' : '#3e3e45', fontSize: 14 }}>{task.progress || 'Add progress…'}</span>
-              )}
-            </Field>
-
-            <Field label="Tags" onEdit={() => startEdit('tags', task.tags)}>
-              {editing === 'tags' ? (
-                <InlineEditor value={draft} onChange={setDraft} onSave={() => saveEdit('tags')} onCancel={() => setEditing(null)} placeholder="work,home" busy={busy} />
-              ) : (
-                <span style={{ color: task.tags ? '#c8c8cf' : '#3e3e45', fontSize: 14 }}>{task.tags || 'Add tags…'}</span>
-              )}
-            </Field>
-
-            <Field label="Created">
-              <span style={{ color: '#5a5a63', fontSize: 12 }}>{fmtIST(task.created_at)}</span>
-            </Field>
-
-            {task.completed_at && (
-              <Field label="Completed">
-                <span style={{ color: '#22c55e', fontSize: 12 }}>{fmtIST(task.completed_at)}</span>
-              </Field>
-            )}
-
-            <Field label={`Subtasks · ${subs.filter((s) => s.done).length}/${subs.length}`}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 10 }}>
-                {subs.map((s) => (
-                  <div
-                    key={s.order}
-                    style={{
-                      display: 'flex',
-                      gap: 10,
-                      alignItems: 'center',
-                      fontSize: 13,
-                      color: s.done ? '#5a5a63' : '#c8c8cf',
-                      textDecoration: s.done ? 'line-through' : 'none',
-                      padding: '6px 0',
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={s.done}
-                      disabled={busy}
-                      onChange={(e) => toggleSub(s.order, e.target.checked)}
-                      style={{ accentColor: '#22c55e', cursor: 'pointer' }}
-                    />
-                    <span style={{ flex: 1 }}>{s.text}</span>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+              <div className="field">
+                <span className="field-label">Status</span>
+                <div className="seg">
+                  {STATUSES.map((s) => (
                     <button
-                      onClick={() => delSub(s.order)}
+                      key={s.key}
+                      aria-pressed={task.status === s.key}
                       disabled={busy}
-                      style={{ background: 'transparent', border: 'none', color: '#5a5a63', cursor: 'pointer', display: 'flex', padding: 4 }}
-                    >
-                      <X size={12} />
+                      onClick={() => {
+                        if (task.status === s.key) return;
+                        if (s.key === 'done') run(() => fetch(`/api/tasks/${taskId}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'complete' }) }));
+                        else patch(task.status === 'done' ? { status: s.key, completed_at: '' } : { status: s.key });
+                      }}
+                    >{s.label}</button>
+                  ))}
+                </div>
+              </div>
+              <div className="field">
+                <span className="field-label">Priority</span>
+                <div className="seg">
+                  {PRIOS.map((p) => (
+                    <button key={p.key} aria-pressed={task.priority === p.key} disabled={busy} onClick={() => task.priority !== p.key && patch({ priority: p.key })}>
+                      {p.label}
                     </button>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input
-                  placeholder="Add subtask…"
-                  value={newSub}
-                  onChange={(e) => setNewSub(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && addSub()}
-                  style={{ ...inputStyle, flex: 1 }}
-                />
-                <button
-                  onClick={addSub}
-                  disabled={busy || !newSub.trim()}
-                  style={{
-                    background: '#22c55e',
-                    color: '#08080a',
-                    border: 'none',
-                    borderRadius: 8,
-                    padding: '0 14px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                  }}
-                >
-                  <Plus size={14} />
-                </button>
-              </div>
-            </Field>
+            </div>
 
-            <div style={{ display: 'flex', gap: 8, marginTop: 28 }}>
-              {task.status !== 'done' && (
-                <button
-                  onClick={complete}
-                  disabled={busy}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    background: '#22c55e',
-                    color: '#08080a',
-                    border: 'none',
-                    borderRadius: 8,
-                    padding: '10px 16px',
-                    fontSize: 13,
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <Check size={14} />
-                  Complete
+            <div className="field-grid">
+              <div className="field">
+                <span className="field-label">Due</span>
+                {editing === 'deadline' ? (
+                  <>
+                    {Editor({ placeholder: 'fri 4pm, tomorrow 9am…' })}
+                    <span style={{ fontSize: 12, color: 'var(--text-2)' }}>{deadlinePreview ? `→ ${fmtFull(deadlinePreview)}` : 'Type a date in plain words'}</span>
+                  </>
+                ) : (
+                  <button className="field-value" onClick={() => start('deadline')}>
+                    {task.deadline ? <>{fmtFull(task.deadline)} <span style={{ color: 'var(--text-3)' }}>· {fmtWhen(task.deadline)}</span></> : <span style={{ color: 'var(--text-3)' }}>No date — add one</span>}
+                  </button>
+                )}
+              </div>
+              <div className="field">
+                <span className="field-label">Tags</span>
+                {editing === 'tags' ? Editor({ placeholder: 'work, home' }) : (
+                  <button className="field-value" onClick={() => start('tags')}>
+                    {parseTags(task.tags).length ? (
+                      <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{parseTags(task.tags).map((t) => <span key={t} className="chip">#{t}</span>)}</span>
+                    ) : <span style={{ color: 'var(--text-3)' }}>Add tags</span>}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="field">
+              <span className="field-label">Notes</span>
+              {editing === 'description' ? Editor({ multiline: true, placeholder: 'Anything worth remembering… (Ctrl+Enter to save)' }) : (
+                <button className="field-value" onClick={() => start('description')} style={{ whiteSpace: 'pre-wrap' }}>
+                  {task.description || <span style={{ color: 'var(--text-3)' }}>Add notes</span>}
                 </button>
               )}
-              <button
-                onClick={del}
-                disabled={busy}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  background: 'transparent',
-                  color: '#f87171',
-                  border: '1px solid #2a1214',
-                  borderRadius: 8,
-                  padding: '10px 16px',
-                  fontSize: 13,
-                  cursor: 'pointer',
+            </div>
+
+            <div className="field">
+              <span className="field-label">Progress note</span>
+              {editing === 'progress' ? Editor({ placeholder: 'e.g. waiting on client' }) : (
+                <button className="field-value" onClick={() => start('progress')}>
+                  {task.progress || <span style={{ color: 'var(--text-3)' }}>Add a progress note</span>}
+                </button>
+              )}
+            </div>
+
+            <div className="field">
+              <span className="field-label">Steps · {subs.filter((s) => s.done).length}/{subs.length}</span>
+              {subs.length > 0 && (
+                <span className="bar" style={{ marginBottom: 6 }}><span style={{ width: `${(subs.filter((s) => s.done).length / subs.length) * 100}%` }} /></span>
+              )}
+              {subs.map((s) => (
+                <div key={s.order} className="sub-row">
+                  <button
+                    className={`check ${s.done ? 'done' : ''}`}
+                    aria-label={s.done ? `Mark “${s.text}” not done` : `Complete “${s.text}”`}
+                    disabled={busy}
+                    onClick={() => run(() => fetch('/api/subtasks', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task_id: taskId, order: s.order, done: !s.done }) }))}
+                  >{s.done && <Check size={13} strokeWidth={3} />}</button>
+                  <span style={{ flex: 1, fontSize: 14.5, color: s.done ? 'var(--text-3)' : undefined, textDecoration: s.done ? 'line-through' : undefined }}>{s.text}</span>
+                  <button
+                    className="icon-btn del"
+                    aria-label={`Delete step “${s.text}”`}
+                    disabled={busy}
+                    onClick={() => run(() => fetch('/api/subtasks', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task_id: taskId, order: s.order }) }))}
+                  ><Trash2 size={14} /></button>
+                </div>
+              ))}
+              <form
+                className="quick-row"
+                style={{ height: 42, marginTop: 4 }}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const text = newSub.trim();
+                  if (!text) return;
+                  setNewSub('');
+                  run(() => fetch('/api/subtasks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task_id: taskId, text }) }));
                 }}
               >
-                <Trash2 size={14} />
-                Delete
-              </button>
+                <Plus size={15} color="var(--moon)" aria-hidden="true" />
+                <label htmlFor="new-step" className="sr-only">Add a step</label>
+                <input id="new-step" value={newSub} onChange={(e) => setNewSub(e.target.value)} placeholder="Add a step" />
+              </form>
+            </div>
+
+            <div style={{ fontSize: 12.5, color: 'var(--text-3)' }}>
+              Added {fmtFull(task.created_at)}{task.completed_at ? ` · done ${fmtFull(task.completed_at)}` : ''}
+            </div>
+
+            <div className="drawer-foot">
+              {task.status !== 'done' && (
+                <button className="btn btn-moon" disabled={busy} onClick={() => run(() => fetch(`/api/tasks/${taskId}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'complete' }) })).then(onClose)}>
+                  <Check size={15} />{task.recurrence ? 'Done for now' : 'Mark done'}
+                </button>
+              )}
+              <span style={{ flex: 1 }} />
+              {confirmDelete ? (
+                <>
+                  <span style={{ alignSelf: 'center', fontSize: 13, color: 'var(--text-2)' }}>Delete for good?</span>
+                  <button className="btn btn-ghost" onClick={() => setConfirmDelete(false)}>Keep it</button>
+                  <button
+                    className="btn btn-danger"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      await fetch(`/api/tasks/${taskId}`, { method: 'DELETE' });
+                      onChanged();
+                      onClose();
+                    }}
+                  ><Trash2 size={14} />Delete</button>
+                </>
+              ) : (
+                <button className="btn btn-ghost" onClick={() => setConfirmDelete(true)}><Trash2 size={14} />Delete</button>
+              )}
             </div>
           </>
         )}
-      </div>
+      </aside>
     </div>
-  );
-}
-
-function Field({ label, children, onEdit }: { label: string; children: React.ReactNode; onEdit?: () => void }) {
-  return (
-    <div style={{ marginBottom: 18 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-        <div style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.8, color: '#5a5a63', fontWeight: 600 }}>{label}</div>
-        {onEdit && (
-          <button
-            onClick={onEdit}
-            style={{ background: 'transparent', border: 'none', color: '#5a5a63', fontSize: 11, cursor: 'pointer', padding: 0 }}
-          >
-            edit
-          </button>
-        )}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-function EditableField({ value, editing, draft, onChange, onSave, onCancel, onStart, big }: any) {
-  if (editing) {
-    return (
-      <input
-        value={draft}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') onSave();
-          if (e.key === 'Escape') onCancel();
-        }}
-        onBlur={onSave}
-        autoFocus
-        style={{ ...inputStyle, fontSize: big ? 20 : 14, fontWeight: big ? 600 : 400, marginBottom: 14 }}
-      />
-    );
-  }
-  return (
-    <h2
-      onClick={onStart}
-      style={{
-        margin: '0 0 14px',
-        fontSize: big ? 22 : 14,
-        fontWeight: big ? 600 : 400,
-        letterSpacing: big ? -0.4 : 0,
-        cursor: 'text',
-        lineHeight: 1.3,
-      }}
-    >
-      {value}
-    </h2>
-  );
-}
-
-function InlineEditor({ value, onChange, onSave, onCancel, placeholder, multiline, busy }: any) {
-  return (
-    <div>
-      {multiline ? (
-        <textarea
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-          rows={3}
-          autoFocus
-          style={{ ...inputStyle, resize: 'vertical' }}
-        />
-      ) : (
-        <input
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') onSave();
-            if (e.key === 'Escape') onCancel();
-          }}
-          placeholder={placeholder}
-          autoFocus
-          style={inputStyle}
-        />
-      )}
-      <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
-        <button
-          onClick={onSave}
-          disabled={busy}
-          style={{
-            background: '#22c55e',
-            color: '#08080a',
-            border: 'none',
-            borderRadius: 6,
-            padding: '5px 12px',
-            fontSize: 12,
-            fontWeight: 600,
-            cursor: 'pointer',
-          }}
-        >
-          Save
-        </button>
-        <button
-          onClick={onCancel}
-          style={{
-            background: 'transparent',
-            border: '1px solid #25252b',
-            color: '#9a9aa3',
-            borderRadius: 6,
-            padding: '5px 12px',
-            fontSize: 12,
-            cursor: 'pointer',
-          }}
-        >
-          Cancel
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function Badge({ text, color }: { text: string; color?: string }) {
-  return (
-    <span
-      style={{
-        fontSize: 10,
-        padding: '4px 9px',
-        borderRadius: 5,
-        background: '#16161a',
-        color: color ?? '#9a9aa3',
-        textTransform: 'uppercase',
-        fontWeight: 600,
-        letterSpacing: 0.3,
-      }}
-    >
-      {text}
-    </span>
   );
 }

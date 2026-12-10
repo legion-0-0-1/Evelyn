@@ -1,12 +1,48 @@
 'use client';
 
-import { useState, Suspense } from 'react';
+/* eslint-disable @next/next/no-img-element */
+import { useCallback, useEffect, useRef, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { EyeOff } from 'lucide-react';
+import Scene from '../_components/Scene';
+import ScenePicker from '../_components/ScenePicker';
+import { useScenePrefs, usePureWake } from '@/lib/scene';
 
 function LoginForm() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [prefs, setPrefs] = useScenePrefs();
+  const [pure, setPure] = useState(false);
+  const [pickerSignal, setPickerSignal] = useState(0);
+  const codeRef = useRef<HTMLInputElement>(null);
+
+  const hide = useCallback(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    setPure(true);
+  }, []);
+  const wake = useCallback(() => {
+    setPure(false);
+    setTimeout(() => codeRef.current?.focus(), 50);
+  }, []);
+  usePureWake(pure, wake);
+
+  // H hides the card (when not typing the code), Esc or H brings it back, B opens the scene picker
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (pure) {
+        if (key === 'h' || key === 'escape') { e.preventDefault(); wake(); }
+        return;
+      }
+      if ((e.target as HTMLElement).closest('input, textarea, select')) return;
+      if (key === 'h') hide();
+      if (key === 'b') setPickerSignal((n) => n + 1);
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pure, hide, wake]);
   const router = useRouter();
   const params = useSearchParams();
   const from = params.get('from') ?? '/';
@@ -19,103 +55,56 @@ function LoginForm() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password }),
-    });
+    }).catch(() => null);
     setLoading(false);
-    if (res.ok) {
+    if (res?.ok) {
       router.replace(from);
       router.refresh();
     } else {
-      setError('Wrong code.');
+      setError(res ? 'That’s not the code.' : 'Couldn’t reach the server.');
     }
   }
 
   return (
-    <main
-      style={{
-        minHeight: '100vh',
-        background: 'radial-gradient(ellipse at top, #0f1a2e 0%, #060810 60%)',
-        color: '#eaeef5',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        fontFamily: 'system-ui',
-        padding: 20,
-      }}
-    >
-      <form
-        onSubmit={submit}
-        style={{
-          background: '#0c1018',
-          border: '1px solid #1a2333',
-          borderRadius: 18,
-          padding: 36,
-          width: '100%',
-          maxWidth: 360,
-          boxShadow: '0 20px 60px rgba(0,0,0,0.5), 0 0 40px rgba(96, 165, 250, 0.08)',
-        }}
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: 28 }}>
-          <div
-            style={{
-              width: 72,
-              height: 72,
-              borderRadius: 20,
-              backgroundImage: 'url(/evelyn.jpg)',
-              backgroundSize: 'cover',
-              backgroundPosition: 'center',
-              border: '1px solid #253048',
-              boxShadow: '0 0 32px rgba(96, 165, 250, 0.25)',
-              marginBottom: 16,
-            }}
-          />
-          <div style={{ fontSize: 22, fontWeight: 600, letterSpacing: -0.3 }}>Evelyn</div>
-          <div style={{ fontSize: 12, color: '#5a6478', marginTop: 4 }}>Enter access code</div>
+    <div className={pure ? 'app-pure' : undefined}>
+      <Scene prefs={prefs} />
+      {pure && (
+        <div className="pure-hint">
+          Move the mouse or press <kbd>H</kbd> to bring the sign-in back
         </div>
-
-        <input
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          autoFocus
-          placeholder="••••••••"
-          style={{
-            width: '100%',
-            padding: '11px 14px',
-            background: '#060810',
-            border: '1px solid #1a2333',
-            borderRadius: 10,
-            color: '#eaeef5',
-            fontSize: 14,
-            outline: 'none',
-            boxSizing: 'border-box',
-            textAlign: 'center',
-            letterSpacing: 2,
-          }}
-        />
-
-        {error && <div style={{ color: '#f87171', fontSize: 12, marginTop: 10, textAlign: 'center' }}>{error}</div>}
-
-        <button
-          type="submit"
-          disabled={loading || !password}
-          style={{
-            width: '100%',
-            marginTop: 18,
-            padding: '11px 12px',
-            background: loading || !password ? '#131822' : 'linear-gradient(135deg, #60a5fa 0%, #3b82f6 100%)',
-            color: loading || !password ? '#5a6478' : '#060810',
-            border: 'none',
-            borderRadius: 10,
-            fontSize: 14,
-            fontWeight: 600,
-            cursor: loading || !password ? 'not-allowed' : 'pointer',
-            letterSpacing: 0.2,
-          }}
-        >
-          {loading ? 'Checking…' : 'Unlock'}
+      )}
+      <main className="login" aria-hidden={pure || undefined}>
+        <form onSubmit={submit} className="glass login-card">
+          <img className="login-avatar" src="/evelyn.jpg" alt="Evelyn" />
+          <h1 className="login-title">Evelyn</h1>
+          <p className="login-line">Welcome back. The kettle’s on.</p>
+          <label htmlFor="code" className="sr-only">Access code</label>
+          <input
+            id="code"
+            ref={codeRef}
+            className="input"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoFocus
+            placeholder="Access code"
+            style={{ textAlign: 'center', letterSpacing: 2, height: 46 }}
+          />
+          {error && <div role="alert" style={{ color: 'var(--late)', fontSize: 13 }}>{error}</div>}
+          <button type="submit" className="btn btn-moon" disabled={loading || !password} style={{ width: '100%', height: 46 }}>
+            {loading ? 'Checking…' : 'Come in'}
+          </button>
+        </form>
+      </main>
+      <div className="login-bar" aria-hidden={pure || undefined}>
+        <ScenePicker prefs={prefs} onPrefs={setPrefs} onPure={hide} openSignal={pickerSignal} pureLabel="Just the scene" align="center" />
+        <span className="dock-sep" aria-hidden="true" />
+        <button type="button" className="dock-btn" onClick={hide} title="Hide the sign-in (H)">
+          <EyeOff size={16} aria-hidden="true" />
+          Just the scene
         </button>
-      </form>
-    </main>
+      </div>
+    </div>
   );
 }
 
