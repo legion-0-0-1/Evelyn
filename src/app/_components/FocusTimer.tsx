@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { TaskRow } from '@/lib/types';
 
 const LENGTH = 25 * 60;
@@ -9,8 +9,15 @@ const C = 2 * Math.PI * 48;
 
 type Saved = { taskId: string; endAt: number | null; left: number };
 
+type Props = {
+  candidates: TaskRow[];
+  /** A one-line pill instead of the full card (minimal layout). */
+  compact?: boolean;
+  onEvent?: (kind: 'start' | 'done', title: string) => void;
+};
+
 /** A 25-minute focus session on one task. Survives reloads. */
-export default function FocusTimer({ candidates }: { candidates: TaskRow[] }) {
+export default function FocusTimer({ candidates, compact = false, onEvent }: Props) {
   const [saved, setSaved] = useState<Saved>({ taskId: '', endAt: null, left: LENGTH });
   const [, tick] = useState(0);
 
@@ -39,11 +46,36 @@ export default function FocusTimer({ candidates }: { candidates: TaskRow[] }) {
   const task = candidates.find((t) => t.id === saved.taskId) ?? candidates[0];
   const label = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
 
-  const start = () => save({ taskId: task?.id ?? '', endAt: Date.now() + left * 1000, left });
+  const start = () => {
+    save({ taskId: task?.id ?? '', endAt: Date.now() + left * 1000, left });
+    if (left === LENGTH) onEvent?.('start', task?.title ?? 'this');
+  };
+
+  // announce the end of a round once, and only if it ended just now (not on a reload hours later)
+  const announced = useRef<number | null>(null);
+  useEffect(() => {
+    if (!finished || !saved.endAt || announced.current === saved.endAt) return;
+    announced.current = saved.endAt;
+    if (Date.now() - saved.endAt < 5000) onEvent?.('done', task?.title ?? '');
+  }, [finished, saved.endAt, task, onEvent]);
   const pause = () => save({ ...saved, endAt: null, left });
   const reset = () => save({ ...saved, endAt: null, left: LENGTH });
 
   const state = finished ? 'Session complete' : running ? 'Focusing on' : left < LENGTH ? 'Paused' : 'Next focus';
+
+  if (compact) {
+    const act = finished ? reset : running ? pause : start;
+    const verb = finished ? 'Start another round' : running ? 'Pause focus' : left < LENGTH ? 'Resume focus' : 'Start focus';
+    return (
+      <div className="focus-pill">
+        <button type="button" className={`focus-pill-btn${running && !finished ? ' on' : ''}`} onClick={act} aria-label={verb} title={verb}>
+          <span className="focus-dot" aria-hidden="true" />
+          <span style={{ fontVariantNumeric: 'tabular-nums' }}>{label}</span>
+        </button>
+        <span className="focus-pill-task">{finished ? 'Round complete' : task?.title ?? 'Focus'}</span>
+      </div>
+    );
+  }
 
   return (
     <section className="glass focus" aria-label="Focus timer">

@@ -11,15 +11,17 @@ type Props = {
   onToggle: (t: TaskRow) => void;
   onOpen: (id: string) => void;
   onAdd: (text: string) => Promise<boolean>;
+  /** Lighter look for the minimal layout: no glass card, no done list. */
+  minimal?: boolean;
 };
 
-const TodayPanel = forwardRef<HTMLInputElement, Props>(function TodayPanel({ groups, onToggle, onOpen, onAdd }, ref) {
+const TodayPanel = forwardRef<HTMLInputElement, Props>(function TodayPanel({ groups, onToggle, onOpen, onAdd, minimal = false }, ref) {
   const g = groups;
   const total = g ? g.overdue.length + g.today.length + g.doneToday.length : 0;
   const nothingToday = g && g.overdue.length + g.today.length === 0;
 
   return (
-    <section className="glass panel" aria-labelledby="today-title">
+    <section className={minimal ? 'panel min-panel' : 'glass panel'} aria-labelledby="today-title">
       <div className="panel-head">
         <h2 id="today-title" className="panel-title">Today</h2>
         {g && <span className="panel-sub">{g.doneToday.length} of {total} done</span>}
@@ -56,7 +58,7 @@ const TodayPanel = forwardRef<HTMLInputElement, Props>(function TodayPanel({ gro
                 {g.undated.slice(0, 4).map((t) => <TaskItem key={t.id} t={t} onToggle={onToggle} onOpen={onOpen} />)}
               </>
             )}
-            {g.doneToday.length > 0 && (
+            {g.doneToday.length > 0 && !minimal && (
               <>
                 <div className="group-label">Done today · {g.doneToday.length}</div>
                 {g.doneToday.map((t) => <TaskItem key={t.id} t={t} onToggle={onToggle} onOpen={onOpen} />)}

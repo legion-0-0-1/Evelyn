@@ -320,8 +320,10 @@ select.input option { background: #141925; }
 .range { width: 100%; accent-color: var(--moon); }
 
 /* scene picker */
-.popover.scene-pop { width: 400px; }
-.popover.pop-center { right: auto; left: 50%; margin-left: -200px; }
+.popover.scene-pop { width: 660px; flex-direction: row; gap: 22px; background: rgba(12, 16, 24, 0.94); }
+.popover.pop-center { right: auto; left: 50%; margin-left: -330px; }
+.pop-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.pop-select { height: 32px; font-size: 12.5px; padding-left: 10px; flex: 1; min-width: 0; }
 .bg-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 .bg-tile { display: flex; flex-direction: column; gap: 6px; padding: 0; border: none; background: transparent; color: var(--text-2); font-size: 11.5px; line-height: 1.25; text-align: left; }
 .bg-tile:hover, .bg-tile[aria-pressed='true'] { color: var(--text); }
@@ -347,6 +349,29 @@ select.input option { background: #141925; }
 .eq i:nth-child(2) { animation-delay: -0.4s; }
 .eq i:nth-child(3) { animation-delay: -0.75s; }
 @keyframes eq { 0%, 100% { transform: scaleY(0.3); } 50% { transform: scaleY(1); } }
+
+/* focus pill (minimal layout) */
+.focus-pill { display: flex; align-items: center; gap: 12px; }
+.focus-pill-btn {
+  display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid rgba(242, 193, 138, 0.35); background: rgba(10, 13, 20, 0.35); color: var(--lamp); font-size: 14px;
+}
+.focus-pill-btn:hover { background: rgba(242, 193, 138, 0.12); }
+.focus-dot { width: 8px; height: 8px; border-radius: 4px; background: var(--lamp); opacity: 0.5; }
+.focus-pill-btn.on .focus-dot { opacity: 1; animation: breathe 2s ease-in-out infinite; }
+.focus-pill-task { font-size: 13.5px; color: var(--text-2); text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* minimal layout: Evelyn gets the room */
+.min-today { max-width: 1480px; margin: 0 auto; min-height: calc(100vh - 156px); display: flex; justify-content: space-between; gap: 40px; }
+.min-left { display: flex; flex-direction: column; justify-content: flex-end; gap: 16px; max-width: 560px; animation: rise 0.6s var(--ease) both; }
+.min-left .clock-digits, .min-left .clock-date { text-shadow: 0 2px 24px rgba(0, 0, 0, 0.55); }
+.min-line { margin: 0; font-family: var(--font-serif); font-style: italic; font-size: 21px; line-height: 1.45; color: #eef2f7; text-shadow: 0 1px 14px rgba(0, 0, 0, 0.75); }
+.min-right { width: 380px; align-self: flex-start; animation: rise 0.6s 0.08s var(--ease) both; }
+.min-panel { background: rgba(10, 13, 20, 0.3); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 20px; }
+.min-panel .quick-row { background: transparent; border: none; border-bottom: 1px solid rgba(255, 255, 255, 0.14); border-radius: 0; height: 42px; padding-left: 4px; }
+.min-panel .quick-row:focus-within { border-bottom-color: var(--moon); background: transparent; }
+.min-panel .task-scroll { max-height: calc(100vh - 330px); }
+.dock-compact .dock-btn { padding: 0 12px; }
 
 /* login: same scene, with its own small bar */
 .login-bar {

@@ -21,16 +21,18 @@ type Props = {
   onPure: () => void;
   /** Bumped by the B key to open the scene picker. */
   openSignal?: number;
+  /** Icons only (minimal layout). */
+  compact?: boolean;
 };
 
-export default function Dock({ view, onView, prefs, onPrefs, onPure, openSignal = 0 }: Props) {
+export default function Dock({ view, onView, prefs, onPrefs, onPure, openSignal = 0, compact = false }: Props) {
   async function signOut() {
     await fetch('/api/logout', { method: 'POST' });
     window.location.href = '/login';
   }
 
   return (
-    <nav className="dock" aria-label="Main">
+    <nav className={compact ? 'dock dock-compact' : 'dock'} aria-label="Main">
       {VIEWS.map(({ key, label, Icon }, i) => (
         <button
           key={key}
@@ -38,13 +40,14 @@ export default function Dock({ view, onView, prefs, onPrefs, onPure, openSignal 
           aria-current={view === key ? 'page' : undefined}
           onClick={() => onView(key)}
           title={`${label} (${i + 1})`}
+          aria-label={compact ? label : undefined}
         >
           <Icon size={16} aria-hidden="true" />
-          {label}
+          {!compact && label}
         </button>
       ))}
       <span className="dock-sep" aria-hidden="true" />
-      <ScenePicker prefs={prefs} onPrefs={onPrefs} onPure={onPure} openSignal={openSignal} />
+      <ScenePicker prefs={prefs} onPrefs={onPrefs} onPure={onPure} openSignal={openSignal} compact={compact} showLayout />
       <button className="icon-btn" onClick={signOut} aria-label="Sign out" title="Sign out">
         <LogOut size={16} />
       </button>

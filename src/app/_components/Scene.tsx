@@ -4,6 +4,7 @@ import { useEffect, useMemo } from 'react';
 import Ambience from './Ambience';
 import { BACKGROUNDS, usePrefersReducedMotion, type Background, type ScenePrefs } from '@/lib/scene';
 import { soundEngine } from '@/lib/sound';
+import { configureVoice } from '@/lib/voice';
 
 /** Fixed star positions, so the server and browser render the same sky. */
 function makeStars(count: number) {
@@ -23,13 +24,17 @@ function makeStars(count: number) {
  * a background only changes its grade and the light or glass laid over it.
  */
 export default function Scene({ prefs }: { prefs: ScenePrefs }) {
-  const { ambience, intensity, background, station, weatherSound, volume } = prefs;
+  const { ambience, intensity, background, station, weatherSound, volume, voice, voiceName } = prefs;
   const reduced = usePrefersReducedMotion();
 
   // the soundscape follows the scene (music and weather sounds are off until chosen)
   useEffect(() => {
     soundEngine().set({ station, weatherSound, ambience, background, intensity, volume });
   }, [station, weatherSound, ambience, background, intensity, volume]);
+
+  useEffect(() => {
+    configureVoice({ enabled: voice, voiceName });
+  }, [voice, voiceName]);
 
   const stars = useMemo(() => makeStars(70), []);
   const filter = (BACKGROUNDS.find((b) => b.key === background) ?? BACKGROUNDS[0]).filter;

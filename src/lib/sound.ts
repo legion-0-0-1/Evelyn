@@ -60,6 +60,8 @@ class Engine {
   /** Sound only plays while this tab is visible and the window has focus. */
   private focused = true;
   private blurTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Music dips while Evelyn speaks. */
+  private ducked = false;
 
   /** Apply settings. Safe to call often; only real changes do anything. */
   set(cfg: SoundConfig) {
@@ -96,7 +98,23 @@ class Engine {
       this.waitForGesture(); // browsers only allow sound after a click or key press
     }
     this.master.gain.cancelScheduledValues(ctx.currentTime);
-    this.master.gain.setTargetAtTime(this.cfg!.volume * 0.9, ctx.currentTime, fade);
+    this.master.gain.setTargetAtTime(this.level(), ctx.currentTime, fade);
+  }
+
+  private level() {
+    return this.cfg!.volume * 0.9 * (this.ducked ? 0.3 : 1);
+  }
+
+  /** Lower the music under Evelyn's voice, and bring it back after. */
+  duck(on: boolean) {
+    if (this.ducked === on) return;
+    this.ducked = on;
+    const ctx = this.ctx;
+    const cfg = this.cfg;
+    if (!ctx || !cfg || !this.focused || ctx.state !== 'running') return;
+    if (cfg.station === 'off' && !cfg.weatherSound) return;
+    this.master.gain.cancelScheduledValues(ctx.currentTime);
+    this.master.gain.setTargetAtTime(this.level(), ctx.currentTime, on ? 0.15 : 0.6);
   }
 
   /** The window lost focus or the tab was hidden: fade out fast, then pause the audio clock. */

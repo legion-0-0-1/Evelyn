@@ -1,5 +1,6 @@
 import type { TaskRow } from './types';
-import { istDay, dayDiff, fmtTime, greetingWord, istHour } from './time';
+import { istDay, dayDiff, fmtTime, istHour } from './time';
+import { BRIEFING, greeting, steadyLine } from './lines';
 
 export type TodayGroups = {
   overdue: TaskRow[];
@@ -35,33 +36,31 @@ export function groupToday(tasks: TaskRow[], now: Date = new Date()): TodayGroup
   return g;
 }
 
-const NAME = 'LEGION';
-
-/** What Evelyn says at the top of the Today view. Short, warm, and always points at one next step. */
+/** Evelyn's briefing at the top of Today: who she is talking to, what slipped, what leads. Stable within the hour. */
 export function evelynSays(g: TodayGroups, now: Date = new Date()): string {
-  const hi = `${greetingWord(istHour(now))}, ${NAME}.`;
+  const hour = istHour(now);
+  const seed = `${istDay(now)}-${hour}`;
+  const hi = greeting(hour, seed);
   const left = g.today.length;
   const next = g.today[0];
-  const nextBit = next ? `${next.title}${next.deadline ? ` at ${fmtTime(next.deadline)}` : ''}` : '';
+  const nextTitle = next ? `${next.title}${next.deadline ? `, ${fmtTime(next.deadline)}` : ''}` : '';
 
   if (g.overdue.length) {
     const top = g.overdue[0];
-    const slipped = g.overdue.length === 1 ? 'One thing slipped' : `${g.overdue.length} things slipped`;
+    const first = g.overdue.length === 1
+      ? steadyLine(BRIEFING.slippedOne, seed, { title: top.title })
+      : steadyLine(BRIEFING.slippedMany, seed, { n: g.overdue.length, title: top.title });
     const tail = left
-      ? ` After that, ${left} ${left === 1 ? 'thing is' : 'things are'} due today — ${nextBit} is next.`
-      : ' Nothing else is due today, so the rest of the day is yours.';
-    return `${hi} ${slipped} — start with “${top.title}”.${tail}`;
+      ? steadyLine(BRIEFING.thenToday, seed, { n: left, title: nextTitle })
+      : steadyLine(BRIEFING.thenNothing, seed);
+    return `${hi} ${first} ${tail}`;
   }
-  if (left) {
-    return `${hi} Clean slate so far. ${left} on today's list; ${nextBit} comes first. I'll keep the room quiet.`;
-  }
-  if (g.doneToday.length) {
-    return `${hi} Everything due today is done — ${g.doneToday.length} cleared. Rest, or get ahead on tomorrow.`;
-  }
+  if (left) return `${hi} ${steadyLine(BRIEFING.todayOnly, seed, { n: left, title: nextTitle })}`;
+  if (g.doneToday.length) return `${hi} ${steadyLine(BRIEFING.allWon, seed, { n: g.doneToday.length })}`;
   if (g.upcoming.length) {
     const u = g.upcoming[0];
     const days = dayDiff(istDay(now), istDay(u.deadline));
-    return `${hi} Nothing due today. Next up is “${u.title}” ${days === 1 ? 'tomorrow' : `in ${days} days`}.`;
+    return `${hi} ${steadyLine(BRIEFING.upcoming, seed, { title: u.title, when: days === 1 ? 'tomorrow' : `in ${days} days` })}`;
   }
-  return `${hi} The list is empty. Add something below, or just enjoy the quiet with me.`;
+  return `${hi} ${steadyLine(BRIEFING.empty, seed)}`;
 }

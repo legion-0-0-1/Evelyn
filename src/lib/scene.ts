@@ -29,10 +29,16 @@ export type ScenePrefs = {
   station: Station;
   weatherSound: boolean;
   volume: number;
+  /** Full HUD, or a minimal one that leaves more of Evelyn showing. */
+  layout: 'full' | 'minimal';
+  /** Evelyn speaks her lines aloud. */
+  voice: boolean;
+  /** A browser voice name; empty picks the best one automatically. */
+  voiceName: string;
 };
 
 const KEY = 'evelyn.scene';
-const DEFAULTS: ScenePrefs = { ambience: 'rain', intensity: 0.6, background: 'moonlit', station: 'off', weatherSound: false, volume: 0.6 };
+const DEFAULTS: ScenePrefs = { ambience: 'rain', intensity: 0.6, background: 'moonlit', station: 'off', weatherSound: false, volume: 0.6, layout: 'full', voice: false, voiceName: '' };
 
 /** Scene settings, remembered on this computer. */
 export function useScenePrefs(): [ScenePrefs, (p: Partial<ScenePrefs>) => void] {

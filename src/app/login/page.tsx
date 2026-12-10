@@ -7,6 +7,8 @@ import { EyeOff } from 'lucide-react';
 import Scene from '../_components/Scene';
 import ScenePicker from '../_components/ScenePicker';
 import { useScenePrefs, usePureWake } from '@/lib/scene';
+import { LOGIN, line } from '@/lib/lines';
+import { speak } from '@/lib/voice';
 
 function LoginForm() {
   const [password, setPassword] = useState('');
@@ -16,6 +18,17 @@ function LoginForm() {
   const [pure, setPure] = useState(false);
   const [pickerSignal, setPickerSignal] = useState(0);
   const codeRef = useRef<HTMLInputElement>(null);
+  const [welcome, setWelcome] = useState(LOGIN[0]);
+
+  // a different welcome each visit (chosen after mount so server and browser agree)
+  useEffect(() => setWelcome(line(LOGIN)), []);
+  // with her voice on, she says it on your first click or key press
+  const spoke = useRef(false);
+  useEffect(() => {
+    if (!prefs.voice || spoke.current) return;
+    spoke.current = true;
+    speak(welcome);
+  }, [prefs.voice, welcome]);
 
   const hide = useCallback(() => {
     (document.activeElement as HTMLElement | null)?.blur();
@@ -77,7 +90,7 @@ function LoginForm() {
         <form onSubmit={submit} className="glass login-card">
           <img className="login-avatar" src="/evelyn.jpg" alt="Evelyn" />
           <h1 className="login-title">Evelyn</h1>
-          <p className="login-line">Welcome back. The kettle’s on.</p>
+          <p className="login-line">{welcome}</p>
           <label htmlFor="code" className="sr-only">Access code</label>
           <input
             id="code"
