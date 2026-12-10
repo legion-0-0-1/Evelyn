@@ -57,6 +57,9 @@ class Engine {
   private bedKey = '';
   private waitingForGesture = false;
   private suspendTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Sound only plays while this tab is visible and the window has focus. */
+  private focused = true;
+  private blurTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** Apply settings. Safe to call often; only real changes do anything. */
   set(cfg: SoundConfig) {
@@ -69,12 +72,6 @@ class Engine {
     if (!this.ensure()) return;
     const ctx = this.ctx!;
     if (this.suspendTimer) { clearTimeout(this.suspendTimer); this.suspendTimer = null; }
-    if (ctx.state !== 'running') {
-      ctx.resume().catch(() => {});
-      this.waitForGesture(); // browsers only allow sound after a click or key press
-    }
-    this.master.gain.cancelScheduledValues(ctx.currentTime);
-    this.master.gain.setTargetAtTime(cfg.volume * 0.9, ctx.currentTime, 0.6);
 
     if (cfg.station !== this.station) {
       this.station = cfg.station;
@@ -87,7 +84,39 @@ class Engine {
     this.music.gain.setTargetAtTime(cfg.station === 'off' ? 0 : 1, ctx.currentTime, 0.5);
     this.updateBeds();
     if (!this.timer) this.timer = setInterval(() => this.tick(), 200);
+    if (this.focused) this.wake(0.6);
   }
+
+  /** Resume and fade in (after a settings change, or when the window gets focus back). */
+  private wake(fade: number) {
+    const ctx = this.ctx!;
+    if (this.blurTimer) { clearTimeout(this.blurTimer); this.blurTimer = null; }
+    if (ctx.state !== 'running') {
+      ctx.resume().catch(() => {});
+      this.waitForGesture(); // browsers only allow sound after a click or key press
+    }
+    this.master.gain.cancelScheduledValues(ctx.currentTime);
+    this.master.gain.setTargetAtTime(this.cfg!.volume * 0.9, ctx.currentTime, fade);
+  }
+
+  /** The window lost focus or the tab was hidden: fade out fast, then pause the audio clock. */
+  private sleep() {
+    const ctx = this.ctx!;
+    this.master.gain.cancelScheduledValues(ctx.currentTime);
+    this.master.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
+    if (this.blurTimer) clearTimeout(this.blurTimer);
+    this.blurTimer = setTimeout(() => { this.blurTimer = null; ctx.suspend().catch(() => {}); }, 300);
+  }
+
+  private onFocusChange = () => {
+    const focused = document.visibilityState === 'visible' && document.hasFocus();
+    if (focused === this.focused) return;
+    this.focused = focused;
+    const cfg = this.cfg;
+    if (!this.ctx || !cfg) return;
+    if (!focused) this.sleep();
+    else if (cfg.station !== 'off' || cfg.weatherSound) this.wake(0.4);
+  };
 
   private swapBus() {
     const ctx = this.ctx!;
@@ -111,6 +140,10 @@ class Engine {
     if (!AC) return false;
     const ctx = new AC();
     this.ctx = ctx;
+    this.focused = document.visibilityState === 'visible' && document.hasFocus();
+    window.addEventListener('focus', this.onFocusChange);
+    window.addEventListener('blur', this.onFocusChange);
+    document.addEventListener('visibilitychange', this.onFocusChange);
 
     this.master = ctx.createGain();
     this.master.gain.value = 0;
@@ -145,7 +178,8 @@ class Engine {
     if (this.waitingForGesture) return;
     this.waitingForGesture = true;
     const go = () => {
-      this.ctx?.resume().catch(() => {});
+      const cfg = this.cfg;
+      if (this.focused && cfg && (cfg.station !== 'off' || cfg.weatherSound)) this.ctx?.resume().catch(() => {});
       this.waitingForGesture = false;
       window.removeEventListener('pointerdown', go);
       window.removeEventListener('keydown', go);
